@@ -89,6 +89,8 @@ export async function onRequest({ request, env, params }) {
     const [area, id] = p;
     try {
         if (area === 'me' && method === 'GET') return J({ email });
+        if (!env.DB) return J({ error: 'the D1 binding named DB is missing (Settings > Bindings), then deploy again' }, 500);
+        if (!env.IMAGES && area === 'images') return J({ error: 'the R2 binding named IMAGES is missing (Settings > Bindings), then deploy again' }, 500);
         if (area === 'rev' && method === 'GET') { const r = await env.DB.prepare("SELECT v FROM meta WHERE k = 'rev'").first(); return J({ rev: r ? r.v : 0 }); }
         if (area === 'bookings' && !id && method === 'GET') return J(await listBookings(env));
         if (area === 'bookings' && id) {
@@ -116,6 +118,7 @@ export async function onRequest({ request, env, params }) {
         }
         return J({ error: 'Not found' }, 404);
     } catch (e) {
-        return J({ error: 'Server error' }, 500);
+        const m = String((e && e.message) || '');
+        return J({ error: /no such table/i.test(m) ? 'the database tables are missing: run schema.sql in the D1 console' : 'Server error' }, 500);
     }
 }
