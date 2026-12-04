@@ -960,18 +960,18 @@ async function importFile(input) {
     if (data && data.app === 'hotel-status-report' && Array.isArray(data.docs)) recs = importStatusDocs(data.docs);
     else if (data && data.app === 'hotel-list-board' && Array.isArray(data.bookings)) { recs = data.bookings; images = (data.images && typeof data.images === 'object') ? data.images : {}; }
     else { toast('Unrecognised file. Use a Hotel Status Report or List Board backup.'); return; }
-    const have = new Set(R.map((r) => r.id)); let added = 0, skipped = 0, check = 0;
+    const have = new Set(R.map((r) => r.id)); let added = 0, skipped = 0, check = 0, dup = 0, failed = 0, firstErr = '';
     for (const raw of recs) {
         const r = normalize(raw); if (!r || !r.guest || !r.hotel) { skipped++; continue; }
         r.version = 0;
-        if (have.has(r.id)) { skipped++; continue; }
+        if (have.has(r.id)) { dup++; continue; }
         try {
             if (r.imageId) { const u = images[r.imageId]; if (typeof u === 'string' && u.startsWith('data:image/')) { const b = await (await fetch(u)).blob(); await store.putImage(r.imageId, b); } else r.imageId = null; }
             await store.put(r); R.push(r); have.add(r.id); added++; if (r.review) check++;
-        } catch (e) { skipped++; }
+        } catch (e) { failed++; if (!firstErr) firstErr = (e && e.message) || 'storage error'; }
     }
     render();
-    toast('Imported ' + added + ' booking' + (added === 1 ? '' : 's') + (check ? ' · ' + check + ' to check' : '') + (skipped ? ' · ' + skipped + ' skipped (already here or incomplete)' : ''));
+    toast('Imported ' + added + ' booking' + (added === 1 ? '' : 's') + (check ? ' · ' + check + ' to check' : '') + (dup ? ' · ' + dup + ' already on the board' : '') + (skipped ? ' · ' + skipped + ' incomplete' : '') + (failed ? ' · ' + failed + ' could not be saved (' + firstErr + ')' : ''));
     if (check) { filter = 'check'; render(); }
 }
 $('btn-export').onclick = exportBackup;
