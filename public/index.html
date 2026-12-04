@@ -125,6 +125,10 @@
     .drop-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
     .hist { font-size: .8rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; max-height: 110px; overflow-y: auto; }
     .hist div { padding: 1px 0; }
+    .pastbar { display: flex; align-items: center; gap: 8px; width: 100%; padding: .6rem .75rem; border: 0; border-top: 1px solid var(--line); background: var(--soft); color: var(--muted); font-weight: 600; text-align: left; }
+    .pastbar:hover { background: var(--hover); }
+    .row.past { opacity: .72; }
+    .nocur { padding: 14px .75rem; color: var(--muted); font-size: 13px; }
     textarea { resize: vertical; }
     #share-text { min-height: 190px; font-family: inherit; line-height: 1.45; }
     .share-img { max-width: 100%; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); display: block; margin: 0 auto; }
@@ -333,10 +337,12 @@
             </div>
         </div>
         <div class="err-msg" id="edit-err" role="alert"></div>
+        <div class="hist" id="edit-chain" hidden></div>
         <div class="hist" id="edit-hist" hidden></div>
     </div>
     <div class="dlg-foot">
         <button type="button" class="btn btn-danger" id="btn-delete" hidden>Delete</button>
+        <button type="button" class="btn btn-ghost" id="btn-next" hidden title="Save this one, then add the next hotel for the same guest and dates">Try another hotel</button>
         <span class="sp"></span>
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
         <button type="submit" class="btn btn-primary" id="btn-save">Save</button>
@@ -382,7 +388,7 @@
 'use strict';
 
 /* ============ constants & helpers ============ */
-const APP_VERSION = '0.6.1';
+const APP_VERSION = '0.7.0';
 const STATUS = [{ k: 'booked', l: 'Booked' }, { k: 'cfm', l: 'CFM' }, { k: 'fully', l: 'Fully' }, { k: 'cancel', l: 'Cancelled' }];
 const SL = {}; STATUS.forEach((s) => { SL[s.k] = s.l; });
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -492,7 +498,7 @@ let S = null;                    // share session {rec, blob, file}
 const RP = { company: DEFAULT_COMPANY, address: DEFAULT_ADDRESS, week: '', date: todayText(), from: '', to: '', manual: false, scope: 'shown', group: 'guest' };
 
 function newRecord() {
-    return { id: uid(), guest: '', hotel: '', city: '', checkIn: '', checkOut: '', status: 'booked', cfmNo: '', agent: '', note: '', imageId: null, posted: null, history: [], review: '', version: 0, createdAt: Date.now(), updatedAt: Date.now() };
+    return { id: uid(), guest: '', hotel: '', city: '', checkIn: '', checkOut: '', status: 'booked', cfmNo: '', agent: '', note: '', imageId: null, posted: null, history: [], review: '', chain: '', version: 0, createdAt: Date.now(), updatedAt: Date.now() };
 }
 function sig(r) { return JSON.stringify([r.guest, r.hotel, r.city, r.checkIn, r.checkOut, r.status, r.cfmNo, r.imageId, r.note, r.agent]); }
 function isFresh(r) { return !!(r.posted && r.posted.sig === sig(r)); }
@@ -500,7 +506,7 @@ function normalize(x) {
     if (!x || typeof x !== 'object') return null;
     const r = newRecord();
     r.id = str(x.id) || r.id;
-    ['guest', 'hotel', 'city', 'cfmNo', 'agent', 'note', 'review'].forEach((k) => { r[k] = clean(x[k]); });
+    ['guest', 'hotel', 'city', 'cfmNo', 'agent', 'note', 'review', 'chain'].forEach((k) => { r[k] = clean(x[k]); });
     r.checkIn = parseISO(x.checkIn) ? x.checkIn : ''; r.checkOut = parseISO(x.checkOut) ? x.checkOut : '';
     r.status = SL[x.status] ? x.status : 'booked';
     r.imageId = x.imageId ? str(x.imageId) : null;
@@ -527,6 +533,22 @@ function sorted(list) {
     else a.sort((x, y) => byDate(x, y) || x.guest.localeCompare(y.guest, 'en', { sensitivity: 'base' }));
     return a;
 }
+let pastOpen = lsGet('lb:v1:past') === '1';
+function todayISO() { const t = new Date(); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
+function isPast(r) { const e = r.checkOut || r.checkIn; return !!e && e < todayISO(); }
+function split() {
+    const vis = sorted(R.filter(matches));
+    const cur = vis.filter((r) => !isPast(r)); const past = vis.filter(isPast);
+    if (sortBy === 'checkin') past.reverse();
+    return { cur, past, open: pastOpen || !!query };
+}
+function shown() { const x = split(); return x.open ? x.cur.concat(x.past) : x.cur; }
+let chainMap = new Map();
+function buildChains() {
+    chainMap = new Map();
+    R.forEach((r) => { if (r.chain) { if (!chainMap.has(r.chain)) chainMap.set(r.chain, []); chainMap.get(r.chain).push(r); } });
+    chainMap.forEach((a) => a.sort((x, y) => x.createdAt - y.createdAt));
+}
 function renderChips() {
     const c = { all: R.length, notposted: 0, check: 0 }; STATUS.forEach((s) => { c[s.k] = 0; });
     R.forEach((r) => { c[r.status]++; if (!isFresh(r)) c.notposted++; if (r.review) c.check++; });
@@ -538,7 +560,7 @@ function renderChips() {
 }
 function cell(cls) { return el('div', cls); }
 function buildRow(r) {
-    const row = el('div', 'row' + (SEL.has(r.id) ? ' sel' : '')); row.dataset.id = r.id;
+    const row = el('div', 'row' + (SEL.has(r.id) ? ' sel' : '') + (isPast(r) ? ' past' : '')); row.dataset.id = r.id;
     const sc = cell('c-sel'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = SEL.has(r.id); cb.setAttribute('aria-label', 'Select booking');
     cb.onchange = () => { if (cb.checked) SEL.add(r.id); else SEL.delete(r.id); row.classList.toggle('sel', cb.checked); updateSel(); }; sc.appendChild(cb);
     const d = cell('c-date');
@@ -549,6 +571,7 @@ function buildRow(r) {
     const g = cell('c-guest'); g.textContent = r.guest;
     const gs = [r.agent ? 'Agent: ' + r.agent : '', r.note].filter(Boolean).join(' · '); if (gs) g.appendChild(el('div', 'sub', gs));
     const h = cell('c-hotel'); h.textContent = r.hotel; if (r.city) h.appendChild(el('div', 'sub', r.city));
+    if (r.chain) { const m = chainMap.get(r.chain) || []; if (m.length > 1) h.appendChild(el('div', 'sub', 'Hotel ' + (m.findIndex((x) => x.id === r.id) + 1) + ' of ' + m.length + ' tried')); }
     const c = cell('c-cfm'); c.textContent = r.cfmNo || (r.status === 'cfm' ? '' : '—');
     if (r.status === 'cfm') { if (!r.cfmNo) c.appendChild(el('span', 'tag', '⚠ No CFM no.')); if (!r.imageId) c.appendChild(el('span', 'tag', '⚠ No proof image')); }
     const s = cell('c-status'); s.appendChild(el('span', 'badge b-' + r.status, SL[r.status]));
@@ -565,12 +588,19 @@ function buildRow(r) {
     return row;
 }
 function render() {
-    renderChips();
+    buildChains(); renderChips();
     const rows = $('rows'); rows.textContent = '';
-    const vis = sorted(R.filter(matches));
-    vis.forEach((r) => rows.appendChild(buildRow(r)));
+    const sp = split(); const vis = sp.cur.concat(sp.past);
+    sp.cur.forEach((r) => rows.appendChild(buildRow(r)));
     if (!vis.length) rows.appendChild(el('div', 'empty', R.length ? 'No bookings match this filter.' : 'No bookings yet. Click “+ New booking”, or “Import…” to load a backup.'));
-    $('foot').textContent = vis.length + ' of ' + R.length + ' booking' + (R.length === 1 ? '' : 's');
+    else if (!sp.cur.length) rows.appendChild(el('div', 'nocur', 'No current or upcoming bookings here.'));
+    if (sp.past.length) {
+        const pb = el('button', 'pastbar', (sp.open ? '▾' : '▸') + ' Past stays (already checked out) · ' + sp.past.length); pb.type = 'button';
+        pb.onclick = () => { pastOpen = !pastOpen; lsSet('lb:v1:past', pastOpen ? '1' : '0'); render(); };
+        rows.appendChild(pb);
+        if (sp.open) sp.past.forEach((r) => rows.appendChild(buildRow(r)));
+    }
+    $('foot').textContent = vis.length + ' of ' + R.length + ' booking' + (R.length === 1 ? '' : 's') + (sp.past.length ? ' (' + sp.past.length + ' past)' : '');
     fillList('dl-hotels', R.map((r) => r.hotel)); fillList('dl-guests', R.map((r) => r.guest)); fillList('dl-agents', R.map((r) => r.agent)); fillList('dl-cities', DEFAULT_CITIES.concat(R.map((r) => r.city)));
     updateSel();
     renderBackupNote();
@@ -581,12 +611,12 @@ function fillList(id, vals) {
 }
 function updateSel() {
     for (const id of [...SEL]) if (!R.some((r) => r.id === id)) SEL.delete(id);
-    const vis = sorted(R.filter(matches)); const n = vis.filter((r) => SEL.has(r.id)).length; const h = $('sel-all');
+    const vis = shown(); const n = vis.filter((r) => SEL.has(r.id)).length; const h = $('sel-all');
     h.checked = vis.length > 0 && n === vis.length; h.indeterminate = n > 0 && n < vis.length;
     $('sel-info').textContent = SEL.size ? SEL.size + ' ticked' : ''; $('sel-clear').hidden = !SEL.size;
     $('btn-report').textContent = SEL.size ? 'Create report (' + SEL.size + ')' : 'Create report';
 }
-$('sel-all').onchange = (e) => { sorted(R.filter(matches)).forEach((r) => { if (e.target.checked) SEL.add(r.id); else SEL.delete(r.id); }); render(); };
+$('sel-all').onchange = (e) => { shown().forEach((r) => { if (e.target.checked) SEL.add(r.id); else SEL.delete(r.id); }); render(); };
 $('sel-clear').onclick = () => { SEL.clear(); render(); };
 $('btn-report').onclick = () => { RP.scope = SEL.size ? 'selected' : 'shown'; RP.manual = false; setView('report'); };
 async function loadThumb(imageId, img) {
@@ -636,25 +666,33 @@ function showPreview(blob) {
 
 /* ============ edit dialog ============ */
 function fillStatus() { const s = $('f-status'); s.textContent = ''; STATUS.forEach((x) => { const o = el('option', null, x.l); o.value = x.k; s.appendChild(o); }); }
-async function openEdit(id) {
+async function openEdit(id, tpl) {
     const rec = id ? R.find((r) => r.id === id) : null;
-    E = { rec: rec ? JSON.parse(JSON.stringify(rec)) : newRecord(), isNew: !rec, blob: null, removed: false };
+    E = { rec: rec ? JSON.parse(JSON.stringify(rec)) : Object.assign(newRecord(), tpl || {}), isNew: !rec, blob: null, removed: false, after: null };
     const r = E.rec;
-    $('edit-title').textContent = rec ? 'Edit booking' : 'New booking';
+    $('edit-title').textContent = rec ? 'Edit booking' : (tpl ? 'Next hotel for this stay' : 'New booking');
     $('f-guest').value = r.guest; $('f-hotel').value = r.hotel; $('f-city').value = r.city; $('f-in').value = r.checkIn; $('f-out').value = r.checkOut;
     $('f-status').value = r.status; $('f-cfm').value = r.cfmNo; $('f-agent').value = r.agent; $('f-note').value = r.note; $('edit-err').textContent = '';
     const rv = $('edit-review'); rv.hidden = !r.review; rv.textContent = r.review ? '⚠ Imported booking, please check: ' + r.review + '. Saving clears this flag.' : '';
-    $('btn-delete').hidden = !rec;
+    $('btn-delete').hidden = !rec; $('btn-next').hidden = !rec;
+    const ce = $('edit-chain'); ce.textContent = '';
+    const mem = (r.chain && chainMap.get(r.chain)) || [];
+    if (r.chain && (mem.length > 1 || E.isNew)) {
+        ce.hidden = false; ce.appendChild(el('b', null, 'Hotels tried for this stay'));
+        mem.forEach((m) => ce.appendChild(el('div', null, (m.id === r.id ? '▶ ' : '') + m.hotel + ' — ' + SL[m.status] + (m.cfmNo ? ' (' + m.cfmNo + ')' : ''))));
+        if (E.isNew) ce.appendChild(el('div', null, '▶ (this new one)'));
+    } else ce.hidden = true;
     const hs = $('edit-hist'); hs.textContent = '';
     if (rec && r.history.length) { hs.hidden = false; hs.appendChild(el('b', null, 'Status history')); r.history.slice().reverse().forEach((h) => hs.appendChild(el('div', null, fmtStamp(h.t) + ' — ' + SL[h.s]))); } else hs.hidden = true;
     showPreview(null);
     $('edit-dlg').showModal();
     if (r.imageId) { try { const b = await store.getImage(r.imageId); if (b && E && E.rec.id === r.id && !E.blob && !E.removed) showPreview(b); } catch (e) { /* preview optional */ } }
-    $('f-guest').focus();
+    $(tpl ? 'f-hotel' : 'f-guest').focus();
 }
 function closeEdit() { if ($('edit-dlg').open) $('edit-dlg').close(); showPreview(null); E = null; }
 async function saveEdit(ev) {
     ev.preventDefault(); if (!E) return;
+    const after = E.after; E.after = null;
     const err = $('edit-err'); const g = clean($('f-guest').value), h = clean($('f-hotel').value);
     const ci = $('f-in').value, co = $('f-out').value;
     if (!g) { err.textContent = 'Guest / group name is required.'; $('f-guest').focus(); return; }
@@ -672,13 +710,27 @@ async function saveEdit(ev) {
     try {
         if (E.blob) { const nid = uid(); await store.putImage(nid, E.blob); r.imageId = nid; }
         else if (E.removed) r.imageId = null;
+        if (after === 'next' && !r.chain) r.chain = r.id;
         await store.put(r);
         if (oldImage && oldImage !== r.imageId) { await store.removeImage(oldImage).catch(() => {}); dropThumb(oldImage); }
         const i = R.findIndex((x) => x.id === r.id); if (i >= 0) R[i] = r; else R.push(r);
-        closeEdit(); render(); toast('Saved');
+        closeEdit(); render();
+        if (after === 'next') startNext(r);
+        else if (r.status === 'fully' && prevStatus !== 'fully') toast('Saved · this hotel is full', 'Try another hotel', () => startNext(r));
+        else toast('Saved');
     } catch (e) { err.textContent = 'Could not save: ' + (e && e.message ? e.message : 'storage error'); }
     finally { $('btn-save').disabled = false; }
 }
+async function startNext(r) {
+    const rec = R.find((x) => x.id === r.id) || r;
+    if (!rec.chain) {
+        rec.chain = rec.id; rec.updatedAt = Date.now();
+        try { await store.put(rec); } catch (e) { toast('Could not link the stay: ' + ((e && e.message) || 'storage error')); return; }
+        render();
+    }
+    openEdit(null, { guest: rec.guest, city: rec.city, checkIn: rec.checkIn, checkOut: rec.checkOut, agent: rec.agent, chain: rec.chain });
+}
+$('btn-next').onclick = () => { if (!E) return; E.after = 'next'; $('edit-form').requestSubmit(); };
 async function deleteCurrent() {
     if (!E || E.isNew) return;
     const rec = R.find((r) => r.id === E.rec.id); if (!rec) return;
@@ -791,7 +843,7 @@ function setView(v) {
 }
 function reportList() {
     if (RP.scope === 'selected') return sorted(R.filter((r) => SEL.has(r.id)));
-    return sorted(R.filter(matches));
+    return shown();
 }
 function dateRange(list) {
     let lo = '', hi = '';

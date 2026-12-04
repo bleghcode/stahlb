@@ -17,7 +17,7 @@ function toClient(r, hist) {
         id: r.id, guest: r.guest, hotel: r.hotel, city: r.city, checkIn: r.check_in, checkOut: r.check_out,
         status: r.status, cfmNo: r.cfm_no, agent: r.agent, note: r.note, imageId: r.image_key,
         posted: r.posted_at ? { at: r.posted_at, sig: r.posted_sig || '' } : null,
-        history: hist || [], review: r.review, createdAt: r.created_at, updatedAt: r.updated_at, version: r.version
+        history: hist || [], review: r.review, chain: r.chain || '', createdAt: r.created_at, updatedAt: r.updated_at, version: r.version
     };
 }
 
@@ -42,18 +42,19 @@ async function putBooking(env, id, body, email) {
     const created = Number(body.createdAt) > 0 ? Number(body.createdAt) : now;
     const ver = Number(body.version) || 0;
     const f = [guest, hotel, t(body.city, 80), checkIn, checkOut, status, t(body.cfmNo, 60), t(body.agent, 80), t(body.note, 200),
-        imageKey, posted ? Number(posted.at) : null, posted ? t(posted.sig, 2000) : null, t(body.review, 200)];
+        imageKey, posted ? Number(posted.at) : null, posted ? t(posted.sig, 2000) : null, t(body.review, 200),
+        ID.test(String(body.chain || '')) ? String(body.chain) : ''];
     let newVer;
     if (ver === 0) {
         const r = await env.DB.prepare(
-            'INSERT INTO bookings (guest, hotel, city, check_in, check_out, status, cfm_no, agent, note, image_key, posted_at, posted_sig, review, id, created_by, updated_by, created_at, updated_at, version) ' +
-            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING'
+            'INSERT INTO bookings (guest, hotel, city, check_in, check_out, status, cfm_no, agent, note, image_key, posted_at, posted_sig, review, chain, id, created_by, updated_by, created_at, updated_at, version) ' +
+            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING'
         ).bind(...f, id, email, email, created, now).run();
         if (!r.meta.changes) return J({ error: 'conflict' }, 409);
         newVer = 1;
     } else {
         const r = await env.DB.prepare(
-            'UPDATE bookings SET guest=?, hotel=?, city=?, check_in=?, check_out=?, status=?, cfm_no=?, agent=?, note=?, image_key=?, posted_at=?, posted_sig=?, review=?, ' +
+            'UPDATE bookings SET guest=?, hotel=?, city=?, check_in=?, check_out=?, status=?, cfm_no=?, agent=?, note=?, image_key=?, posted_at=?, posted_sig=?, review=?, chain=?, ' +
             'updated_by=?, updated_at=?, version=version+1 WHERE id=? AND version=?'
         ).bind(...f, email, now, id, ver).run();
         if (!r.meta.changes) return J({ error: 'conflict' }, 409);

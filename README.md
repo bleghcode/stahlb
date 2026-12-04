@@ -48,3 +48,8 @@ Hotel Status Report backups are accepted too. Bookings are matched by id, so imp
 `npx wrangler pages dev public --d1 DB --r2 IMAGES` after `npx wrangler d1 execute DB --local --file schema.sql`
 (needs a `wrangler.toml` with the bindings; copy `wrangler.example.toml`). Send the header
 `Cf-Access-Authenticated-User-Email` or unset `REQUIRE_ACCESS`.
+
+## Upgrading an existing database
+
+v0.7.0 adds a `chain` column (links the hotels tried for one stay). If the D1 tables already exist, run
+`schema-upgrade-0.7.sql` once in the D1 console, before deploying the new code. New databases get the column from `schema.sql`.
