@@ -233,7 +233,7 @@
 
 <main class="wrap">
   <section id="view-board">
-    <div class="banner" id="proto-banner"><b>Prototype:</b> data is kept in this browser only until the Cloudflare database is connected. Other people and the bot cannot see it yet — use “Export backup” at the bottom regularly.</div>
+    <div class="banner" id="proto-banner"><b>This browser only:</b> data stays on this device until the page is opened from the online address. Other people cannot see it — use “Export backup” at the bottom regularly.</div>
     <div class="banner err" id="store-banner" hidden></div>
 
     <div class="toolbar">
@@ -388,7 +388,7 @@
 'use strict';
 
 /* ============ constants & helpers ============ */
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.7.1';
 const STATUS = [{ k: 'booked', l: 'Booked' }, { k: 'cfm', l: 'CFM' }, { k: 'fully', l: 'Fully' }, { k: 'cancel', l: 'Cancelled' }];
 const SL = {}; STATUS.forEach((s) => { SL[s.k] = s.l; });
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -460,7 +460,7 @@ const api = {
     email: '',
     call(path, opt) { return fetch('api/' + path, Object.assign({ credentials: 'same-origin' }, opt)); },
     async init() {
-        const r = await this.call('me'); if (!r.ok) throw new Error('API ' + r.status);
+        const r = await this.call('me'); if (!r.ok) { const e = new Error('API ' + r.status); e.status = r.status; throw e; }
         const j = await r.json(); this.email = str(j && j.email);
     },
     async list() { const r = await this.call('bookings'); if (!r.ok) throw new Error('Could not load bookings (' + r.status + ')'); return r.json(); },
@@ -1150,13 +1150,21 @@ window.addEventListener('unhandledrejection', (e) => toast('Error: ' + ((e.reaso
     let online = false, setupErr = '';
     if (/^https?:$/.test(location.protocol)) {
         let reach = false;
-        try { await api.init(); reach = true; } catch (e) { reach = false; }
+        try { await api.init(); reach = true; }
+        catch (e) {
+            reach = false;
+            if (e && e.status === 401) setupErr = 'you are not signed in through Cloudflare Access (add the Access policy, or the REQUIRE_ACCESS variable is blocking the API)';
+            else if (e && e.status === 404) setupErr = 'the API was not found (the functions folder was not deployed)';
+            else if (e && e.status) setupErr = 'the server answered with error ' + e.status;
+            else setupErr = 'the server could not be reached (or your Access login expired: reload the page)';
+        }
         if (reach) { try { lastRev = await api.rev(); store = api; online = true; } catch (e) { setupErr = (e && e.message) || 'unknown problem'; } }
     }
     $('mode').textContent = online ? 'Online · shared' + (api.email ? ' · ' + api.email : '') : 'This browser only';
     try { if (!online) await store.init(); }
     catch (e) { store = mem; const b = $('store-banner'); b.hidden = false; b.textContent = 'This browser blocks local storage, so bookings will be lost when you close the page.'; }
-    if (setupErr) { const b = $('store-banner'); b.hidden = false; b.textContent = 'Connected to the server, but it is not ready: ' + setupErr + '. Nothing is saved on the server yet; this page is using this browser only.'; }
+    if (setupErr) { const b = $('store-banner'); b.hidden = false; b.textContent = 'Shared database is not available: ' + setupErr + '. For now this page keeps data in this browser only, so other devices will not see it.'; }
+    $('proto-banner').hidden = online || !!setupErr;
     try { R = (await store.list()).map(normalize).filter(Boolean); } catch (e) { R = []; }
     render();
     if (online) { setInterval(() => refresh(false), 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); }); window.addEventListener('focus', () => refresh(false)); }
