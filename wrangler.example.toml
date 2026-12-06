@@ -14,5 +14,5 @@ database_id = "PASTE-YOUR-D1-DATABASE-ID"
 binding = "IMAGES"
 bucket_name = "list-board-proofs"
 
-[vars]
-REQUIRE_ACCESS = "1"
+# Secret (set in the dashboard, not here): SETUP_KEY
+# Optional variable: PBKDF2_ITER (default 40000, max 100000)

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#249D8F">
-<title>Hotel List Board</title>
+<title>StahLB</title>
 <script>try { var t = localStorage.getItem('lb:v1:theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 <style>
     /* Hotel List Board: teal #249D8F, Segoe UI */
@@ -128,6 +128,7 @@
     .pastbar { display: flex; align-items: center; gap: 8px; width: 100%; padding: .6rem .75rem; border: 0; border-top: 1px solid var(--line); background: var(--soft); color: var(--muted); font-weight: 600; text-align: left; }
     .pastbar:hover { background: var(--hover); }
     .row.past { opacity: .72; }
+    .urow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
     .nocur { padding: 14px .75rem; color: var(--muted); font-size: 13px; }
     textarea { resize: vertical; }
     #share-text { min-height: 190px; font-family: inherit; line-height: 1.45; }
@@ -224,10 +225,11 @@
 </head>
 <body>
 <header class="topbar no-print"><div class="topbar-in">
-    <h1>Hotel List Board</h1>
+    <h1>StahLB</h1>
     <nav class="tabs" id="tabs"><button class="tab on" data-view="board" type="button">Board</button><button class="tab" data-view="report" type="button">Report</button></nav>
     <button class="btn btn-primary" id="btn-new">+ New booking</button>
     <button class="btn btn-primary" id="btn-theme" type="button" title="Switch day / night mode" aria-label="Switch day / night mode">🌙</button>
+    <button class="btn btn-primary" id="btn-user" type="button" hidden title="Account, users, sign out"></button>
     <button class="btn btn-primary" id="btn-paste" type="button" title="Paste lines copied from the WhatsApp group">Paste lines…</button>
 </div></header>
 
@@ -381,6 +383,47 @@
     <div class="dlg-foot"><span id="paste-sum" class="share-note"></span><span class="sp"></span><button type="button" class="btn btn-primary" id="paste-add" disabled>Add to board</button></div>
 </div></dialog>
 
+<!-- Sign in / first-time setup -->
+<dialog id="auth-dlg"><form id="auth-form" class="dlg" novalidate>
+    <div class="dlg-head"><h2 id="auth-title">Sign in</h2></div>
+    <div class="dlg-body">
+        <div id="auth-key-row" hidden><label for="a-key">Setup key (the SETUP_KEY secret from Cloudflare)</label><input type="password" id="a-key" autocomplete="off" maxlength="200"></div>
+        <div id="auth-name-row" hidden><label for="a-name">Your name</label><input type="text" id="a-name" autocomplete="off" maxlength="60"></div>
+        <div><label for="a-user">Username</label><input type="text" id="a-user" autocomplete="username" autocapitalize="none" maxlength="32"></div>
+        <div><label for="a-pass">PIN or password</label><input type="password" id="a-pass" autocomplete="current-password" maxlength="200"></div>
+        <div class="err-msg" id="auth-err" role="alert"></div>
+        <div class="share-note" id="auth-note"></div>
+    </div>
+    <div class="dlg-foot"><span class="sp"></span><button type="submit" class="btn btn-primary" id="auth-go">Sign in</button></div>
+</form></dialog>
+
+<!-- Account / users -->
+<dialog id="acct-dlg"><div class="dlg">
+    <div class="dlg-head"><h2>Account</h2><button type="button" class="btn btn-ghost btn-sm" id="acct-close">Close</button></div>
+    <div class="dlg-body">
+        <div class="share-note" id="acct-who"></div>
+        <b>Change my password</b>
+        <div class="g2">
+            <div><label for="pw-old">Current PIN / password</label><input type="password" id="pw-old" autocomplete="current-password" maxlength="200"></div>
+            <div><label for="pw-new">New PIN (6-12 digits) or password (10+ characters)</label><input type="password" id="pw-new" autocomplete="new-password" maxlength="200"></div>
+        </div>
+        <div><button type="button" class="btn btn-primary btn-sm" id="pw-go">Change password</button> <span class="share-note" id="pw-msg"></span></div>
+        <div id="users-box" hidden style="display:grid;gap:10px">
+            <b style="margin-top:6px">Users</b>
+            <div id="users-list"></div>
+            <b>Add a user</b>
+            <div class="g2">
+                <div><label for="u-name">Name shown in the app</label><input type="text" id="u-name" autocomplete="off" maxlength="60"></div>
+                <div><label for="u-user">Username (a-z, 0-9 . _ -)</label><input type="text" id="u-user" autocomplete="off" autocapitalize="none" maxlength="32"></div>
+                <div><label for="u-pass">PIN (6-12 digits) or password (10+ characters)</label><input type="text" id="u-pass" autocomplete="off" maxlength="200"></div>
+                <div><label for="u-role">Role</label><select id="u-role"><option value="user">User (team)</option><option value="admin">Admin (can manage users)</option></select></div>
+            </div>
+            <div><button type="button" class="btn btn-primary btn-sm" id="u-add">Add user</button> <span class="share-note" id="u-msg"></span></div>
+        </div>
+    </div>
+    <div class="dlg-foot"><button type="button" class="btn btn-ghost" id="btn-logout">Sign out</button></div>
+</div></dialog>
+
 <dialog id="lightbox"><img id="lightbox-img" alt="Proof full size"></dialog>
 <div class="toast no-print" id="toast" hidden><span id="toast-msg"></span><button id="toast-act" hidden></button></div>
 
@@ -388,7 +431,7 @@
 'use strict';
 
 /* ============ constants & helpers ============ */
-const APP_VERSION = '0.7.1';
+const APP_VERSION = '0.8.1';
 const STATUS = [{ k: 'booked', l: 'Booked' }, { k: 'cfm', l: 'CFM' }, { k: 'fully', l: 'Fully' }, { k: 'cancel', l: 'Cancelled' }];
 const SL = {}; STATUS.forEach((s) => { SL[s.k] = s.l; });
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -457,11 +500,19 @@ const idb = {
 const mem = { r: new Map(), i: new Map(), async init() {}, async list() { return [...this.r.values()]; }, async put(x) { this.r.set(x.id, x); }, async remove(id) { this.r.delete(id); }, async putImage(id, b) { this.i.set(id, b); }, async getImage(id) { return this.i.get(id); }, async removeImage(id) { this.i.delete(id); } };
 /* Online mode: talks to the Cloudflare Pages Functions in /functions/api (D1 + R2). */
 const api = {
-    email: '',
-    call(path, opt) { return fetch('api/' + path, Object.assign({ credentials: 'same-origin' }, opt)); },
+    user: null, ready: false,
+    async call(path, opt) {
+        const r = await fetch('api/' + path, Object.assign({ credentials: 'same-origin' }, opt));
+        if (r.status === 401 && this.ready) showAuth(false, 'Your session ended. Please sign in again.');
+        return r;
+    },
     async init() {
-        const r = await this.call('me'); if (!r.ok) { const e = new Error('API ' + r.status); e.status = r.status; throw e; }
-        const j = await r.json(); this.email = str(j && j.email);
+        const r = await fetch('api/me', { credentials: 'same-origin' });
+        if (!r.ok) {
+            let j = {}; try { j = await r.json(); } catch (x) { /* no body */ }
+            const e = new Error(j.error || ('API ' + r.status)); e.status = r.status; e.needsSetup = !!j.needsSetup; throw e;
+        }
+        this.user = (await r.json()).user; this.ready = true;
     },
     async list() { const r = await this.call('bookings'); if (!r.ok) throw new Error('Could not load bookings (' + r.status + ')'); return r.json(); },
     async rev() { const r = await this.call('rev'); if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch (e) { /* no body */ } throw new Error(m || 'server error ' + r.status); } return (await r.json()).rev; },
@@ -1131,6 +1182,75 @@ $('paste-text').addEventListener('input', planPaste);
 $('paste-status').addEventListener('change', planPaste);
 $('paste-add').onclick = applyPaste;
 
+/* ============ sign in, account, users ============ */
+let AUTH = { setup: false };
+function showAuth(setup, note) {
+    const d = $('auth-dlg'); AUTH.setup = !!setup;
+    $('auth-title').textContent = setup ? 'First-time setup: create the admin account' : 'Sign in to StahLB';
+    $('auth-key-row').hidden = !setup; $('auth-name-row').hidden = !setup;
+    $('a-pass').autocomplete = setup ? 'new-password' : 'current-password';
+    $('auth-go').textContent = setup ? 'Create admin and sign in' : 'Sign in';
+    $('auth-note').textContent = note || (setup ? 'No users exist yet. Enter the SETUP_KEY you saved in Cloudflare, then choose your own username and a PIN (6-12 digits) or a password (10+ characters).' : '');
+    $('auth-err').textContent = '';
+    if (!d.open) { d.addEventListener('cancel', (e) => e.preventDefault()); d.showModal(); }
+    (setup ? $('a-key') : $('a-user')).focus();
+}
+$('auth-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); const err = $('auth-err'); err.textContent = '';
+    const body = { username: $('a-user').value, password: $('a-pass').value };
+    if (AUTH.setup) { body.key = $('a-key').value; body.name = $('a-name').value; }
+    $('auth-go').disabled = true;
+    try {
+        const r = await fetch('api/' + (AUTH.setup ? 'setup' : 'login'), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        if (r.ok) { location.reload(); return; }
+        let j = {}; try { j = await r.json(); } catch (x) { /* no body */ }
+        err.textContent = j.error || ('Could not sign in (' + r.status + ')');
+    } catch (e) { err.textContent = 'Could not reach the server.'; }
+    finally { $('auth-go').disabled = false; }
+});
+async function apiJson(path, method, body) {
+    const r = await api.call(path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    let j = {}; try { j = await r.json(); } catch (x) { /* no body */ }
+    if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+    return j;
+}
+async function loadUsers() {
+    const box = $('users-list'); box.textContent = '';
+    let list = []; try { list = await apiJson('users', 'GET'); } catch (e) { box.textContent = e.message; return; }
+    list.forEach((u) => {
+        const row = el('div', 'urow');
+        const who = el('div', null, u.name + ' (' + u.username + ') · ' + (u.role === 'admin' ? 'Admin' : 'User') + (u.active ? '' : ' · disabled')); who.style.flex = '1';
+        row.appendChild(who);
+        const mk = (label, fn) => { const b = el('button', 'btn btn-ghost btn-sm', label); b.type = 'button'; b.onclick = async () => { try { await fn(); await loadUsers(); $('u-msg').textContent = ''; } catch (e) { $('u-msg').textContent = e.message; } }; row.appendChild(b); };
+        const me = u.username === api.user.username;
+        mk('New password', async () => { const p = prompt('New PIN (6-12 digits) or password (10+ characters) for ' + u.username + ':'); if (p) { await apiJson('users/' + encodeURIComponent(u.username), 'PUT', { password: p }); $('u-msg').textContent = 'Password changed for ' + u.username; } });
+        if (!me) {
+            mk(u.active ? 'Disable' : 'Enable', () => apiJson('users/' + encodeURIComponent(u.username), 'PUT', { active: !u.active }));
+            mk('Delete', async () => { if (confirm('Delete user ' + u.username + '?')) await apiJson('users/' + encodeURIComponent(u.username), 'DELETE'); });
+        }
+        box.appendChild(row);
+    });
+}
+function openAccount() {
+    $('acct-who').textContent = 'Signed in as ' + api.user.name + ' (' + api.user.username + ') · ' + (api.user.role === 'admin' ? 'Admin' : 'User');
+    ['pw-old', 'pw-new'].forEach((i) => { $(i).value = ''; }); $('pw-msg').textContent = ''; $('u-msg').textContent = '';
+    const adm = api.user.role === 'admin'; $('users-box').hidden = !adm; if (adm) loadUsers();
+    $('acct-dlg').showModal();
+}
+$('btn-user').onclick = openAccount;
+$('acct-close').onclick = () => $('acct-dlg').close();
+$('pw-go').onclick = async () => {
+    try { await apiJson('password', 'POST', { current: $('pw-old').value, next: $('pw-new').value }); $('pw-msg').textContent = 'Password changed.'; $('pw-old').value = ''; $('pw-new').value = ''; }
+    catch (e) { $('pw-msg').textContent = e.message; }
+};
+$('u-add').onclick = async () => {
+    try {
+        await apiJson('users', 'POST', { username: $('u-user').value, name: $('u-name').value, password: $('u-pass').value, role: $('u-role').value });
+        $('u-msg').textContent = 'User added. Give them the username and password.'; ['u-user', 'u-name', 'u-pass'].forEach((i) => { $(i).value = ''; }); loadUsers();
+    } catch (e) { $('u-msg').textContent = e.message; }
+};
+$('btn-logout').onclick = async () => { try { await fetch('api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) { /* offline */ } location.reload(); };
+
 /* ============ toast & toolbar ============ */
 let toastTimer = null;
 function toast(msg, label, fn) {
@@ -1153,14 +1273,16 @@ window.addEventListener('unhandledrejection', (e) => toast('Error: ' + ((e.reaso
         try { await api.init(); reach = true; }
         catch (e) {
             reach = false;
-            if (e && e.status === 401) setupErr = 'you are not signed in through Cloudflare Access (add the Access policy, or the REQUIRE_ACCESS variable is blocking the API)';
+            if (e && e.status === 401) { showAuth(!!e.needsSetup); return; }
+            if (e && e.status === 500 && e.message) setupErr = e.message;
             else if (e && e.status === 404) setupErr = 'the API was not found (the functions folder was not deployed)';
             else if (e && e.status) setupErr = 'the server answered with error ' + e.status;
             else setupErr = 'the server could not be reached (or your Access login expired: reload the page)';
         }
         if (reach) { try { lastRev = await api.rev(); store = api; online = true; } catch (e) { setupErr = (e && e.message) || 'unknown problem'; } }
     }
-    $('mode').textContent = online ? 'Online · shared' + (api.email ? ' · ' + api.email : '') : 'This browser only';
+    $('mode').textContent = online ? 'Online · shared · ' + api.user.name : 'This browser only';
+    if (online) { const ub = $('btn-user'); ub.hidden = false; ub.textContent = '👤 ' + api.user.name; }
     try { if (!online) await store.init(); }
     catch (e) { store = mem; const b = $('store-banner'); b.hidden = false; b.textContent = 'This browser blocks local storage, so bookings will be lost when you close the page.'; }
     if (setupErr) { const b = $('store-banner'); b.hidden = false; b.textContent = 'Shared database is not available: ' + setupErr + '. For now this page keeps data in this browser only, so other devices will not see it.'; }
